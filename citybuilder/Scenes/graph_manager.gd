@@ -1,7 +1,13 @@
 extends Node2D
 class_name GraphManager
 
+signal road_geometry_changed(segment: RoadSegment)
+signal visible_height_changed(height: int)
+
 const pixels_per_meter: float = 16.0
+@export var profile_one: RoadProfile = preload("res://debug/debug_road_profile.tres")
+@export var profile_two: RoadProfile = preload("res://debug/debug_road_profile2.tres")
+@onready var selected_profile: RoadProfile = profile_two
 
 var current_mouse_pos: Vector2 
 var nodes: Dictionary = {} 
@@ -38,6 +44,7 @@ func change_height(amount: int) -> void:
 		MAX_HEIGHT
 	)
 	visible_height = current_height
+	visible_height_changed.emit(visible_height)
 	print("Altura actual: ", current_height, " m")
 	queue_redraw()
 
@@ -78,10 +85,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				handle_cancel_action()
 				reset_curve_state()
 				straight_start_node = null
+			KEY_F5:
+				selected_profile = profile_one
+			KEY_F6:
+				selected_profile = profile_two
 			KEY_R:
 				change_height(1)
 			KEY_F:
 				change_height(-1)
+		queue_redraw()
 
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -90,6 +102,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			straight_start_node = null
 			reset_curve_state()
 			print("Selección de herramienta cancelada.")
+		queue_redraw()
 
 func handle_left_click() -> void:
 	match current_tool_mode:
@@ -98,7 +111,10 @@ func handle_left_click() -> void:
 		RoadToolMode.CURVE:
 			handle_curve_mode_click()
 		RoadToolMode.DELETE:
-			print("Modo delete aún no implementado en el clic.")
+			var hit := find_closest_segment(current_mouse_pos, false)
+			var seg: RoadSegment = hit["segment"]
+			if seg != null:
+				delete_segment(seg)
 		RoadToolMode.CANCEL:
 			print("Herramienta en estado cancelado.")
 
@@ -187,41 +203,51 @@ func snap_to_nodes(target_pos: Vector2 = current_mouse_pos) -> RoadNode:
 	return closest
 
 func snap_to_segments(target_pos: Vector2) -> Vector2:
-	var search_rect = Rect2(target_pos - Vector2(SNAP_DIST, SNAP_DIST), Vector2(SNAP_DIST * 2, SNAP_DIST * 2))
+	var hit := find_closest_segment(target_pos, true)
+	return hit["point"]
+
+func find_closest_segment(target_pos: Vector2, exclude_ends: bool) -> Dictionary:
+	var search_offset := Vector2(SNAP_DIST, SNAP_DIST)
+	var search_rect := Rect2(target_pos - search_offset, search_offset * 2)
 	var touched_chunks = get_chunks_covered_by_rect(search_rect)
-	var visited_ids = {}
-	
-	var closest_point: Vector2 = target_pos
-	var min_dist_sq: float = SNAP_DIST * SNAP_DIST
-	
+	var visited_ids := {}
+
+	var closest_point := target_pos
+	var closest_seg: RoadSegment = null
+	var snap_dist_sq := SNAP_DIST * SNAP_DIST
+	var min_dist_sq := snap_dist_sq
+
 	for chunk_coord in touched_chunks:
 		if not chunks.has(chunk_coord):
 			continue
-		
+
 		for r_id in chunks[chunk_coord]:
 			if visited_ids.has(r_id):
 				continue
 			visited_ids[r_id] = true
-			
+
 			var seg: RoadSegment = roads[r_id]
-			if not seg or seg.points.is_empty():
+			if not seg or seg.points.size() < 2:
 				continue
-				
+
 			for p in range(seg.points.size() - 1):
-				var c = seg.points[p]
-				var d = seg.points[p + 1]
-				var closest_pt = Geometry2D.get_closest_point_to_segment(target_pos, c, d)
-				
-				if closest_pt.distance_squared_to(seg.start.pos) <= SNAP_DIST * SNAP_DIST or \
-				   closest_pt.distance_squared_to(seg.end.pos) <= SNAP_DIST * SNAP_DIST:
+				var closest_pt := Geometry2D.get_closest_point_to_segment(
+					target_pos, seg.points[p], seg.points[p + 1]
+				)
+
+				if exclude_ends and (
+					closest_pt.distance_squared_to(seg.start.pos) <= snap_dist_sq
+					or closest_pt.distance_squared_to(seg.end.pos) <= snap_dist_sq
+				):
 					continue
-					
-				var dist_sq = target_pos.distance_squared_to(closest_pt)
+
+				var dist_sq := target_pos.distance_squared_to(closest_pt)
 				if dist_sq < min_dist_sq:
 					min_dist_sq = dist_sq
 					closest_point = closest_pt
-					
-	return closest_point
+					closest_seg = seg
+
+	return {"point": closest_point, "segment": closest_seg}
 
 func create_segment(s_node: RoadNode, e_node: RoadNode) -> RoadSegment:
 	if s_node == e_node:
@@ -230,6 +256,7 @@ func create_segment(s_node: RoadNode, e_node: RoadNode) -> RoadSegment:
 	var new_seg: RoadSegment = RoadSegment.new()
 	new_seg.start = s_node
 	new_seg.end = e_node
+	new_seg.profile = selected_profile
 	
 	new_seg.points = [s_node.pos, e_node.pos]
 	
@@ -260,6 +287,12 @@ func delete_segment(seg: RoadSegment) -> void:
 		seg.end.conections.erase(seg.start)
 		roads.erase(seg.id)
 		astar.disconnect_points(seg.start.id, seg.end.id)
+	if seg.start.roads.size() == 0:
+		nodes.erase(seg.start.id)
+		astar.remove_point(seg.start.id)
+	if seg.end.roads.size() == 0:
+		nodes.erase(seg.end.id)
+		astar.remove_point(seg.end.id)
 
 func make_straight_roads(s_node: RoadNode, e_node: RoadNode) -> void:
 	if s_node and e_node:
@@ -325,7 +358,7 @@ func get_roads_in_bounding_box(new_seg: RoadSegment) -> Array[RoadSegment]:
 	if not new_seg or new_seg.points.is_empty():
 		return candidate_roads
 
-	var new_rect := get_segment_bounds(new_seg)
+	var new_rect := get_segment_bounds(new_seg).grow(SNAP_DIST)
 	var touched_chunks := get_chunks_covered_by_rect(new_rect)
 	var visited_ids := {}
 
@@ -344,7 +377,7 @@ func get_roads_in_bounding_box(new_seg: RoadSegment) -> Array[RoadSegment]:
 				continue
 
 			var existing_rect := get_segment_bounds(existing_seg)
-			if new_rect.intersects(existing_rect):
+			if new_rect.intersects(existing_rect, true):
 				candidate_roads.append(existing_seg)
 
 	return candidate_roads
@@ -352,6 +385,34 @@ func get_roads_in_bounding_box(new_seg: RoadSegment) -> Array[RoadSegment]:
 func detect_junctions(seg: RoadSegment, segments: Array[RoadSegment]) -> Dictionary:
 	var junctions: Array[Vector2] = []
 	var junc_road: Dictionary = {}
+	var snap_dist_sq := SNAP_DIST * SNAP_DIST
+	for r in segments:
+		if r.slope != RoadSegment.slope_types.flat:
+			continue
+		for endpoint: RoadNode in [seg.start, seg.end]:
+			if endpoint.height != r.start.height:
+				continue
+			var closest_point := endpoint.pos
+			var min_dist_sq := snap_dist_sq
+			for p in range(r.points.size() - 1):
+				var point := Geometry2D.get_closest_point_to_segment(
+					endpoint.pos, r.points[p], r.points[p + 1]
+				)
+				var dist_sq := endpoint.pos.distance_squared_to(point)
+				if dist_sq < min_dist_sq:
+					min_dist_sq = dist_sq
+					closest_point = point
+			if min_dist_sq == snap_dist_sq:
+				continue
+			if closest_point.distance_squared_to(r.start.pos) <= snap_dist_sq or \
+			   closest_point.distance_squared_to(r.end.pos) <= snap_dist_sq:
+				continue
+			if not junctions.has(closest_point):
+				junctions.append(closest_point)
+				junc_road[closest_point] = []
+			if not junc_road[closest_point].has(r):
+				junc_road[closest_point].append(r)
+
 	for i in range(0, seg.points.size() - 1):
 		var a = seg.points[i]
 		var b = seg.points[i + 1]
@@ -359,29 +420,7 @@ func detect_junctions(seg: RoadSegment, segments: Array[RoadSegment]) -> Diction
 			for p in range(0, r.points.size() - 1):
 				var c = r.points[p]
 				var d = r.points[p + 1]
-				var closest_s = Geometry2D.get_closest_point_to_segment(seg.start.pos, c, d)
-				var closest_e = Geometry2D.get_closest_point_to_segment(seg.end.pos, c, d)
 				var intersection_point = Geometry2D.segment_intersects_segment(a, b, c, d)
-				
-				if closest_s.distance_squared_to(r.start.pos) > SNAP_DIST * SNAP_DIST and closest_s.distance_squared_to(r.end.pos) > SNAP_DIST * SNAP_DIST:
-					if closest_s.distance_squared_to(seg.start.pos) < SNAP_DIST * SNAP_DIST:
-						if r.slope == RoadSegment.slope_types.flat:
-							if seg.start.height == r.start.height:
-								if not junctions.has(closest_s):
-									junctions.append(closest_s)
-									junc_road[closest_s] = []
-								if not junc_road[closest_s].has(r):
-									junc_road[closest_s].append(r)
-							
-				if closest_e.distance_squared_to(r.start.pos) > SNAP_DIST * SNAP_DIST and closest_e.distance_squared_to(r.end.pos) > SNAP_DIST * SNAP_DIST:
-					if closest_e.distance_squared_to(seg.end.pos) < SNAP_DIST * SNAP_DIST:
-						if r.slope == RoadSegment.slope_types.flat:
-							if seg.end.height == r.start.height:
-								if not junctions.has(closest_e):
-									junctions.append(closest_e)
-									junc_road[closest_e] = []
-								if not junc_road[closest_e].has(r):
-									junc_road[closest_e].append(r)
 							
 				if intersection_point != null:
 					if intersection_point.distance_squared_to(r.start.pos) > SNAP_DIST * SNAP_DIST and intersection_point.distance_squared_to(r.end.pos) > SNAP_DIST * SNAP_DIST:
@@ -418,14 +457,16 @@ func sort_junctions(seg:RoadSegment, junctions: Array[Vector2]) -> Array[Vector2
 func split_segment_at_points(seg: RoadSegment, split_points: Array[Vector2]) -> Array[RoadSegment]:
 	if split_points.is_empty():
 		return [seg]
-		
+	var start_pos = seg.start.pos
+	var end_pos = seg.end.pos
+	var original_profile:RoadProfile = seg.profile
 	var sorted_splits = sort_junctions(seg, split_points)
 	var original_points = seg.points.duplicate()
 	delete_segment(seg)
 
 	var new_segments: Array[RoadSegment] = []
 	var current_sub_points: Array[Vector2] = [original_points[0]]
-	var current_start_node = seg.start
+	var current_start_node = get_or_create_node(start_pos)
 	
 	var split_index = 0
 	for i in range(original_points.size() - 1):
@@ -436,29 +477,36 @@ func split_segment_at_points(seg: RoadSegment, split_points: Array[Vector2]) -> 
 			var cut_pos = sorted_splits[split_index]
 			var closest = Geometry2D.get_closest_point_to_segment(cut_pos, p_start, p_end)
 			if cut_pos.distance_squared_to(closest) < 1.0: 
-				current_sub_points.append(cut_pos)
 				var cut_node = get_or_create_node(cut_pos)
+				split_index += 1
+				if cut_node == current_start_node:
+					continue
+				current_sub_points.append(cut_node.pos)
 				
 				var sub_seg = create_segment(current_start_node, cut_node)
 				if sub_seg:
 					unregister_segment_from_chunks(sub_seg)
+					current_sub_points[0] = sub_seg.start.pos
 					sub_seg.points = current_sub_points.duplicate()
+					sub_seg.profile = original_profile
 					register_segment_in_chunks(sub_seg)
 					new_segments.append(sub_seg)
 				
 				current_start_node = cut_node
-				current_sub_points = [cut_pos]
-				split_index += 1
+				current_sub_points = [cut_node.pos]
 			else:
 				break
 
 		current_sub_points.append(p_end)
 		
 	if current_sub_points.size() >= 2:
-		var final_sub_seg = create_segment(current_start_node, seg.end)
+		var final_sub_seg = create_segment(current_start_node, get_or_create_node(end_pos))
 		if final_sub_seg:
 			unregister_segment_from_chunks(final_sub_seg)
+			current_sub_points[0] = final_sub_seg.start.pos
+			current_sub_points[-1] = final_sub_seg.end.pos
 			final_sub_seg.points = current_sub_points.duplicate()
+			final_sub_seg.profile = original_profile
 			register_segment_in_chunks(final_sub_seg)
 			new_segments.append(final_sub_seg)
 
@@ -470,9 +518,8 @@ func make_curve_roads(s_node: RoadNode, control: Vector2, e_node: RoadNode) -> v
 			return
 	else:
 		return
-		
 	var temp_seg: RoadSegment = create_segment(s_node, e_node)
-	var points := generate_quadratic_bezier(s_node.pos, control, e_node.pos, 64)
+	var points := generate_quadratic_bezier(s_node.pos, control, e_node.pos, 16)
 	unregister_segment_from_chunks(temp_seg)
 	temp_seg.points = points
 	register_segment_in_chunks(temp_seg)
@@ -540,6 +587,7 @@ func register_segment_in_chunks(seg: RoadSegment) -> void:
 			chunks[chunk_coord] = []
 		if not chunks[chunk_coord].has(seg.id):
 			chunks[chunk_coord].append(seg.id)
+	road_geometry_changed.emit(seg)
 
 func unregister_segment_from_chunks(seg: RoadSegment) -> void:
 	var rect := get_segment_bounds(seg)
@@ -550,46 +598,28 @@ func unregister_segment_from_chunks(seg: RoadSegment) -> void:
 			chunks[chunk_coord].erase(seg.id)
 			if chunks[chunk_coord].is_empty():
 				chunks.erase(chunk_coord)
+	road_geometry_changed.emit(seg)
 
 
 func _draw() -> void:
-	for seg in roads.values():
-		if not is_segment_visible(seg):
-			continue
-
-		if seg.points.size() >= 2:
-			for i in range(seg.points.size() - 1):
-				draw_line(
-					seg.points[i], seg.points[i + 1], Color.GRAY, 6.0, true)
+	if selected_profile == null:
+		return
+	var preview_width := selected_profile.width * pixels_per_meter
+	if preview_width <= 0.0:
+		return
 
 	if current_tool_mode == RoadToolMode.STRAIGHT and straight_start_node != null:
-		draw_line(straight_start_node.pos, current_mouse_pos, Color.GRAY, 6.0, true)
+		draw_line(straight_start_node.pos, current_mouse_pos, Color(0.5, 0.5, 0.5, 0.5), preview_width, true)
 		draw_circle(current_mouse_pos, 6.0, Color.YELLOW_GREEN)
 
 	if current_tool_mode == RoadToolMode.CURVE:
 		if curve_step == 1 and curve_start_node:
-			draw_line(curve_start_node.pos, current_mouse_pos, Color.YELLOW_GREEN, 3.0, true)
+			draw_line(curve_start_node.pos, current_mouse_pos, Color(0.6, 0.8, 0.2, 0.5), preview_width, true)
 			draw_circle(current_mouse_pos, 6.0, Color.YELLOW_GREEN)
 		elif curve_step == 2 and curve_start_node:
 			var preview_points = generate_quadratic_bezier(curve_start_node.pos, curve_control_pos, current_mouse_pos, 16)
-			for i in range(preview_points.size() - 1):
-				draw_line(preview_points[i], preview_points[i + 1], Color.ORANGE, 4.0, true)
+			draw_polyline(PackedVector2Array(preview_points), Color(1.0, 0.65, 0.0, 0.5), preview_width, true)
 			draw_circle(curve_control_pos, 6.0, Color.CYAN)
-
-	var font = ThemeDB.fallback_font
-	var font_size = 14
-	
-	for node in nodes.values():
-		if not is_equal_approx(
-			node.height,
-			float(visible_height)
-		):
-			continue
-
-		draw_circle(node.pos, 8.0, Color.GOLD)
-		var text = str(node.roads.size())
-		var text_pos = node.pos + Vector2(-4, 5) 
-		draw_string(font, text_pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color.BLACK)
 
 func is_segment_visible(seg: RoadSegment) -> bool:
 	if seg.slope == RoadSegment.slope_types.ramp:

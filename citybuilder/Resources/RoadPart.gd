@@ -16,11 +16,21 @@ enum PartType {
 
 	PARKING,
 	MEDIAN,
-	SHOULDER
+	SHOULDER,
+
+	GRASS,
+	TREES
 }
 
 @export var type: PartType = PartType.GENERAL_LANE
 @export var width_meters: float = 3.5
 @export var speed_limit_kmh: float = 50.0
-@export var bidirectional: bool = false
+enum Direction {
+	FORWARD,
+	BACKWARD,
+	BIDIRECTIONAL,
+	NONE
+} 
+@export var direction: Direction = Direction.FORWARD
 @export var texture: Texture2D
+@export var material: ShaderMaterial

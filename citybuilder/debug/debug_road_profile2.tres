@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="RoadProfile" format=3 uid="uid://cc0ray71o8u6f"]
+
+[ext_resource type="Script" uid="uid://b8ln6y1vaxgi2" path="res://Resources/RoadPart.gd" id="1_bgjh7"]
+[ext_resource type="Script" uid="uid://sxrbhxi73ewl" path="res://Resources/RoadProfile.gd" id="2_dq0p0"]
+
+[sub_resource type="Resource" id="Resource_e0if6"]
+script = ExtResource("1_bgjh7")
+type = 7
+width_meters = 1.5
+speed_limit_kmh = 0.0
+direction = 2
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_4rpap"]
+script = ExtResource("1_bgjh7")
+width_meters = 2.5
+speed_limit_kmh = 30.0
+direction = 1
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[resource]
+script = ExtResource("2_dq0p0")
+profile_name = "DEBUG2"
+profile = Array[ExtResource("1_bgjh7")]([SubResource("Resource_e0if6"), SubResource("Resource_4rpap"), SubResource("Resource_4rpap"), SubResource("Resource_e0if6")])
