@@ -6,6 +6,12 @@ Citybuilder es un prototipo 2D en Godot para construir una ciudad a partir de su
 
 La red de calles y su representación visual se desarrollan por separado. En esta versión se puede previsualizar un trazado y registrar sus conexiones. **Al terminar el trazado, la previsualización desaparece.** El generador activo aún no convierte los datos en una malla visible. El primer hito compartido es cerrar ese paso.
 
+### Origen del proyecto
+
+Empecé a aprender programación de forma autodidacta el 16 de enero. Este repositorio es mi espacio de desarrollo y mi copia de seguridad en la nube. El núcleo del proyecto es un grafo que permite construir rectas y curvas de Bézier y detectar cruces según la altura. Los niveles representan túneles, superficie y puentes. Su representación visual todavía está en desarrollo.
+
+Estoy trabajando en el dibujo de calles con mallas 2D. Otra opción que podemos evaluar es enviar los triángulos directamente a `RenderingServer` y comparar el rendimiento con el de las mallas en la misma escena.
+
 ## 1. Abrir el proyecto
 
 Cada persona necesita Git y Godot 4.7. Para trabajar sobre una copia nueva, abre una terminal en la carpeta donde quieras guardar el repositorio y ejecuta una sola vez el siguiente bloque.
