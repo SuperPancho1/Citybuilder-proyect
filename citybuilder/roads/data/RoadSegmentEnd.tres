@@ -1,0 +1,6 @@
+[gd_resource type="Resource" format=3 uid="uid://bw2dcp6snj2t4"]
+
+[ext_resource type="Script" uid="uid://dm5tjrgqo3wdr" path="res://roads/data/RoadSegmentEnd.gd" id="1_jgxs5"]
+
+[resource]
+script = ExtResource("1_jgxs5")

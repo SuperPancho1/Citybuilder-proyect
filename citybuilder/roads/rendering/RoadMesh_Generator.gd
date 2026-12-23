@@ -1,0 +1,196 @@
+extends Node2D
+class_name RoadMeshGenerator
+
+const EPSILON := 0.0001
+const MITER_LIMIT := 2.0
+const JUNCTION_COLOR := Color("#383838")
+const TEXTURES := {
+	RoadPart.PartType.GENERAL_LANE: preload("res://roads/textures/general_lane.svg"),
+	RoadPart.PartType.BUS_LANE: preload("res://roads/textures/bus_lane.svg"),
+	RoadPart.PartType.FREIGHT_LANE: preload("res://roads/textures/freight_lane.svg"),
+	RoadPart.PartType.FAST_LANE: preload("res://roads/textures/fast_lane.svg"),
+	RoadPart.PartType.TRAIN_TRACK: preload("res://roads/textures/train_track.svg"),
+	RoadPart.PartType.TRAM_TRACK: preload("res://roads/textures/tram_track.svg"),
+	RoadPart.PartType.METRO_TRACK: preload("res://roads/textures/metro_track.svg"),
+	RoadPart.PartType.SIDEWALK: preload("res://roads/textures/sidewalk.svg"),
+	RoadPart.PartType.BIKE_LANE: preload("res://roads/textures/bike_lane.svg"),
+	RoadPart.PartType.PARKING: preload("res://roads/textures/parking.svg"),
+	RoadPart.PartType.MEDIAN: preload("res://roads/textures/median.svg"),
+	RoadPart.PartType.SHOULDER: preload("res://roads/textures/shoulder.svg"),
+	RoadPart.PartType.GRASS: preload("res://roads/textures/grass.svg"),
+	RoadPart.PartType.TREES: preload("res://roads/textures/trees.svg")
+}
+
+class MeshBatch:
+	var texture: Texture2D
+	var heights: Vector2i
+	var junction: bool
+	var vertices := PackedVector2Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+
+	func _init(image: Texture2D, height_range: Vector2i, is_junction: bool) -> void:
+		texture = image
+		heights = height_range
+		junction = is_junction
+
+	func append_triangle(a: Vector4, b: Vector4, c: Vector4, origin: Vector2) -> void:
+		var first := vertices.size()
+		for vertex in [a, b, c]:
+			vertices.append(Vector2(vertex.x, vertex.y) - origin)
+			uvs.append(Vector2(vertex.z, vertex.w))
+		indices.append_array(PackedInt32Array([first, first + 1, first + 2]))
+
+	func merge(other: MeshBatch) -> void:
+		var first := vertices.size()
+		vertices.append_array(other.vertices)
+		uvs.append_array(other.uvs)
+		for index in other.indices:
+			indices.append(first + index)
+
+@onready var graph: GraphManager = get_parent() as GraphManager
+@onready var pixels_per_meter: float = graph.pixels_per_meter
+@export var texture_tile_meters: float = 6.0
+var tile_length: float:
+	get:
+		return maxf(texture_tile_meters * pixels_per_meter, EPSILON)
+
+var road_meshes: Dictionary = {}
+var chunk_sources: Dictionary = {}
+var source_chunks: Dictionary = {}
+var dirty_roads: Dictionary = {}
+var dirty_nodes: Dictionary = {}
+var dirty_chunks: Dictionary = {}
+var rebuild_scheduled := false
+
+func _ready() -> void:
+	z_index = -2
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	graph.road_geometry_changed.connect(mark_road_changed)
+	graph.road_deleted.connect(free_road_canvas_item)
+	#graph.visible_height_changed.connect(update_visible_height)
+	for seg: RoadSegment in graph.roads.values():
+		mark_road_changed(seg)
+
+func mark_road_changed(seg: RoadSegment) -> void:
+	dirty_roads[seg.id] = true
+	for node: RoadNode in [seg.start, seg.end]:
+		dirty_nodes[node.id] = true
+		for road: RoadSegment in node.roads:
+			dirty_roads[road.id] = true
+	if not rebuild_scheduled:
+		rebuild_scheduled = true
+		flush_changes.call_deferred()
+
+func create_road_geometry(seg: RoadSegment) -> Dictionary:
+	var geometry: Dictionary = {}
+	var width: float = seg.profile.width * pixels_per_meter
+	var accumulated_offset: float = width / 2.0
+	var points = seg.points
+	var n: int = points.size()
+	var last: int = n - 1
+	for part in range(seg.profile.profile.size()):
+		var part_width: float = seg.profile.profile[part].width_meters * pixels_per_meter
+		var left_offset: float = accumulated_offset - part_width
+		var vertices := PackedVector2Array()
+		vertices.resize(2 * n)
+		for i in range(n):
+			var direction: Vector2
+			if i == 0:
+				direction = (points[i + 1] - points[i]).normalized()
+			elif i == last:
+				direction = (points[i] - points[i - 1]).normalized()
+			else:
+				var incoming: Vector2 = (points[i] - points[i - 1]).normalized()
+				var outgoing: Vector2 = (points[i + 1] - points[i]).normalized()
+				direction = (incoming + outgoing).normalized()
+			var normal := Vector2(-direction.y, direction.x)
+			vertices[i] = points[i] + normal * accumulated_offset
+			vertices[n + i] = points[i] + normal * left_offset
+		geometry[part] = vertices
+		accumulated_offset = left_offset
+	return geometry
+
+func create_indices(n: int) -> PackedInt32Array:#n es la propiedad points de los roadsegment
+	var indices :PackedInt32Array = []
+	for i in range(n - 1):
+		var a:int = i
+		var b:int = i+1
+		var c:int = n+i
+		var d:int = n+b
+		indices.append_array(PackedInt32Array([
+			a, b, c,
+			b, d, c
+		]))
+	return indices
+
+func create_distances(points: Array[Vector2]) -> PackedFloat32Array:
+	var distances :PackedFloat32Array= [0.0]
+	var last:float = 0.0
+	for i in range(points.size()-1):
+		var a:int = i
+		var b:int = i+1
+		last += points[a].distance_to(points[b])
+		distances.append(last)
+	return distances
+
+func create_uvs(distances: PackedFloat32Array) -> PackedVector2Array:
+	var n: int = distances.size()
+	var uvs := PackedVector2Array()
+	uvs.resize(2 * n)
+	var v:float = 0.0
+	for i in range(n):
+		v = distances[i]/tile_length
+		uvs[i] = Vector2(0,v)
+		uvs[n+i] = Vector2(1,v)
+	return uvs
+
+#RenderingServer.canvas_item_create() crea un rid, RenderingServer.free_rid(seg.render_rid) lo libera y seg.render_rid = RID() lo invalida.
+#RenderingServer.canvas_item_clear(seg.render_rid) permite elimianr las instrucciones de dibujo para reutilizar un RID
+func prepare_road_canvas_item(seg: RoadSegment) -> void:
+	if seg.render_rid.is_valid():
+		RenderingServer.canvas_item_clear(seg.render_rid)
+	else:
+		seg.render_rid = RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(seg.render_rid, get_canvas_item())
+		RenderingServer.canvas_item_set_default_texture_repeat(
+			seg.render_rid,
+			RenderingServer.CANVAS_ITEM_TEXTURE_REPEAT_ENABLED
+		)
+func render_road(seg: RoadSegment) -> void:
+	prepare_road_canvas_item(seg)
+	var geometry:Dictionary = create_road_geometry(seg)
+	var indices := create_indices(seg.points.size())
+	var distances := create_distances(seg.points)
+	var uvs := create_uvs(distances)
+	for part in range(seg.profile.profile.size()):
+		var texture: Texture2D = TEXTURES[seg.profile.profile[part].type]
+		var texture_rid: RID = texture.get_rid()
+		RenderingServer.canvas_item_add_triangle_array(
+		seg.render_rid,
+		indices,
+		geometry[part],
+		PackedColorArray([Color.WHITE]),
+		uvs,
+		PackedInt32Array(),
+		PackedFloat32Array(),
+		texture_rid
+	)
+
+func flush_changes() -> void:
+	rebuild_scheduled = false
+	for r in dirty_roads:
+		var road: RoadSegment = graph.roads.get(r)
+		if road != null:
+			render_road(road)
+	dirty_roads.clear()
+
+func free_road_canvas_item(seg: RoadSegment) -> void:
+	if seg.render_rid.is_valid():
+		RenderingServer.free_rid(seg.render_rid)
+		seg.render_rid = RID()
+
+func _exit_tree() -> void:
+	for seg: RoadSegment in graph.roads.values():
+		free_road_canvas_item(seg)

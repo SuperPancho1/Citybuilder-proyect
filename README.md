@@ -2,15 +2,15 @@
 
 Citybuilder es un prototipo 2D en Godot para construir una ciudad a partir de su red vial. El primer objetivo jugable es trazar una calle recta o curva, conectarla con otra y ver sus carriles y aceras a la escala correcta.
 
-**Estado de referencia** · [Commit 938e4ba](https://github.com/SuperPancho1/Citybuilder-proyect/commit/938e4ba) · Godot 4.7 · GDScript · GL Compatibility
+**Godot 4.7 · GDScript · GL Compatibility**
 
-La red de calles y su representación visual se desarrollan por separado. En esta versión se puede previsualizar un trazado y registrar sus conexiones. **Al terminar el trazado, la previsualización desaparece.** El generador activo aún no convierte los datos en una malla visible. El primer hito compartido es cerrar ese paso.
+El prototipo dibuja las calles con RenderingServer. Cada segmento conserva un RID y recibe una instrucción de dibujo por franja. Queda pendiente resolver el pavimento de los cruces y la visibilidad por alturas.
 
 ### Origen del proyecto
 
 Empecé a aprender programación de forma autodidacta el 16 de enero. Este repositorio es mi espacio de desarrollo y mi copia de seguridad en la nube. El núcleo del proyecto es un grafo que permite construir rectas y curvas de Bézier y detectar cruces según la altura. Los niveles representan túneles, superficie y puentes. Su representación visual todavía está en desarrollo.
 
-Estoy trabajando en el dibujo de calles con mallas 2D. Otra opción que podemos evaluar es enviar los triángulos directamente a `RenderingServer` y comparar el rendimiento con el de las mallas en la misma escena.
+El generador envía triángulos directamente a RenderingServer. Los datos de RoadSegmentEnd preparan la edición futura de cada extremo.
 
 ## 1. Abrir el proyecto
 
@@ -23,10 +23,10 @@ cd Citybuilder-proyect
 
 1. En el gestor de proyectos de Godot, pulsa **Importar** y selecciona [citybuilder/project.godot](citybuilder/project.godot).
 2. Espera a que Godot importe los SVG y registre las clases de GDScript.
-3. Abre [Main.tscn](citybuilder/Scenes/Main.tscn) y ejecuta el proyecto con **F5** desde el editor.
+3. Abre [Main.tscn](citybuilder/main/Main.tscn) y ejecuta el proyecto con **F5** desde el editor.
 4. Haz clic en la ventana del juego para que reciba las teclas. Deja abierto el panel **Salida** del editor.
 
-La raíz de Git contiene este README. La raíz de Godot es la subcarpeta `citybuilder/`. Por eso `res://Scenes/Main.tscn` corresponde a `citybuilder/Scenes/Main.tscn` en Git. La carpeta `salud_build/` contiene archivos ajenos al juego y queda fuera del trabajo vial.
+La raíz de Git contiene este README. La raíz de Godot es la subcarpeta `citybuilder/`. Por eso `res://main/Main.tscn` corresponde a `citybuilder/main/Main.tscn` en Git. La carpeta `salud_build/` contiene archivos ajenos al juego y queda fuera del trabajo vial.
 
 ### Primera prueba en cinco minutos
 
@@ -65,30 +65,32 @@ Main (Node2D)
 
 | Archivo | Responsabilidad |
 |---|---|
-| [Main.tscn](citybuilder/Scenes/Main.tscn) | Reúne el gestor y la cámara. El script main.gd aún está vacío de lógica |
-| [GraphManager.tscn](citybuilder/Scenes/GraphManager.tscn) | Conecta el nodo del grafo con el generador activo |
-| [graph_manager.gd](citybuilder/Scenes/graph_manager.gd) | Herramientas, selección, trazado, conexiones, cruces, borrado, altura y vista previa |
-| [RoadMesh_Generator.gd](citybuilder/Scenes/RoadMesh_Generator.gd) | Calcula bordes, triángulos y distancias. Recibe cambios de la red |
-| [RoadMeshGenerator(save).gd](citybuilder/Scenes/RoadMeshGenerator%28save%29.gd) | Versión anterior de referencia con más funciones de dibujo. La escena no la ejecuta |
-| [CityCamera.gd](citybuilder/Scenes/CityCamera.gd) | Movimiento y zoom entre 0,125 y 4 |
-| [RoadTextures](citybuilder/Resources/RoadTextures/) | Texturas SVG y ajustes de importación |
+| [Main.tscn](citybuilder/main/Main.tscn) | Reúne el gestor y la cámara. El script main.gd aún está vacío de lógica |
+| [GraphManager.tscn](citybuilder/roads/graph/GraphManager.tscn) | Conecta el nodo del grafo con el generador activo |
+| [graph_manager.gd](citybuilder/roads/graph/graph_manager.gd) | Herramientas, selección, trazado, conexiones, cruces, borrado, altura y vista previa |
+| [RoadMesh_Generator.gd](citybuilder/roads/rendering/RoadMesh_Generator.gd) | Calcula bordes, triángulos y distancias. Recibe cambios de la red |
+| [RoadMeshGenerator(save).gd](citybuilder/archive/RoadMeshGenerator%28save%29.gd) | Versión anterior de referencia con más funciones de dibujo. La escena no la ejecuta |
+| [CityCamera.gd](citybuilder/camera/CityCamera.gd) | Movimiento y zoom entre 0,125 y 4 |
+| [RoadTextures](citybuilder/roads/textures/) | Texturas SVG y ajustes de importación |
 
 **Para depurar una calle que desaparece**, comprueba primero si el segmento existe en `GraphManager.roads`. Si existe, sigue la señal `road_geometry_changed` hasta `mark_road_changed()`. Si falta, revisa el trazado, los ajustes de posición y la división de segmentos.
 
 ## 4. Cómo se representa una calle
 
-Los cuatro tipos principales heredan de `Resource`. Una carretera curva puede tener muchos puntos intermedios sin crear un nodo de la red por cada muestra.
+Los tipos principales heredan de `Resource`. Una carretera curva puede tener muchos puntos intermedios sin crear un nodo de la red por cada muestra.
 
 | Recurso | Qué representa | Datos que conviene inspeccionar |
 |---|---|---|
-| [RoadNode](citybuilder/Resources/RoadNode.gd) | Extremo o unión de calles | `id`, `pos`, `height`, `roads` y `conections`, escrito así en el código |
-| [RoadSegment](citybuilder/Resources/RoadSegment.gd) | Tramo entre dos nodos | `start`, `end`, `points` ordenados, `profile` y pendiente `flat` o `ramp` |
-| [RoadProfile](citybuilder/Resources/RoadProfile.gd) | Sección transversal completa | `profile` ordena las franjas. `width` suma sus anchos en metros |
-| [RoadPart](citybuilder/Resources/RoadPart.gd) | Una franja, por ejemplo acera, carril o mediana | Tipo, anchura, velocidad, sentido, textura y material |
+| [RoadNode](citybuilder/roads/data/RoadNode.gd) | Extremo o unión de calles | `id`, `pos`, `height`, `roads` y `conections`, escrito así en el código |
+| [RoadSegment](citybuilder/roads/data/RoadSegment.gd) | Tramo entre dos nodos | `start`, `end`, `points` ordenados, `profile` y pendiente `flat` o `ramp` |
+| [RoadProfile](citybuilder/roads/data/RoadProfile.gd) | Sección transversal completa | `profile` ordena las franjas. `width` suma sus anchos en metros |
+| [RoadPart](citybuilder/roads/data/RoadPart.gd) | Una franja, por ejemplo acera, carril o mediana | Tipo, anchura, velocidad, sentido, textura y material |
+
+[RoadSegmentEnd](citybuilder/roads/data/RoadSegmentEnd.gd) define ajustes de recorte, desplazamiento, rotación, ancho y pendiente. Falta integrarlos en la geometría.
 
 ### Ejemplo para entender la escala
 
-El perfil inicial [DEBUG2](citybuilder/debug/debug_road_profile2.tres) tiene esta distribución.
+El perfil inicial [DEBUG2](citybuilder/roads/profiles/debug_road_profile2.tres) tiene esta distribución.
 
 ```text
 | acera 1,5 m | carril 2,5 m | carril 2,5 m | acera 1,5 m |
@@ -97,7 +99,7 @@ El perfil inicial [DEBUG2](citybuilder/debug/debug_road_profile2.tres) tiene est
 
 En total son **8 m o 128 px**. Los dos carriles comparten el mismo subrecurso y ambos tienen sentido BACKWARD. Las aceras también comparten recurso. Si quieres editar un solo carril, haz único su recurso antes de cambiarlo. La anchura en píxeles del mundo se mantiene al cambiar el zoom.
 
-[DEBUG1](citybuilder/debug/debug_road_profile.tres) combina diez franjas, entre ellas carriles bici, bus, tranvía y mediana. Sirve para descubrir errores de orden o acumulación de anchos. Para experimentar, duplica un perfil en Godot, modifica las franjas y asígnalo a `profile_one` o `profile_two` en GraphManager. Acuerda primero con tu compañero quién editará la escena.
+[DEBUG1](citybuilder/roads/profiles/debug_road_profile.tres) combina diez franjas, entre ellas carriles bici, bus, tranvía y mediana. Sirve para descubrir errores de orden o acumulación de anchos. Para experimentar, duplica un perfil en Godot, modifica las franjas y asígnalo a `profile_one` o `profile_two` en GraphManager. Acuerda primero con tu compañero quién editará la escena.
 
 ## 5. Del clic al grafo
 
@@ -129,7 +131,7 @@ Para tres puntos centrales, los dos bordes se almacenan por separado.
 
 El primer cuadrilátero usa los triángulos `[0, 1, 3]` y `[1, 4, 3]`. Un índice identifica la posición y su UV. Así se puede reutilizar el mismo conjunto de índices al cambiar de textura.
 
-### Próximo paso compartido · UV y dibujo persistente
+### UV y dibujo persistente
 
 La escala acordada para las texturas base es **6 m por repetición**. Con 16 px por metro, `tile_length` vale 96 px. La escena permite ajustar `texture_tile_meters`. Las UV indican qué punto de la imagen corresponde a cada vértice.
 
@@ -141,19 +143,17 @@ La escala acordada para las texturas base es **6 m por repetición**. Con 16 px 
 
 El valor U recorre el ancho de cada franja. V se calcula dividiendo la distancia acumulada por `tile_length`. Conserva los valores mayores de uno para que Godot interpole el recorrido y repita la textura. Usar la distancia del eje mantiene alineadas las franjas, aunque los bordes de una curva cerrada pueden mostrar estiramiento.
 
-**Secuencia de implementación propuesta**
+### Actualización y borrado
 
-1. Validar que haya perfil y al menos dos puntos distintos. Depurar puntos consecutivos duplicados antes de calcular todos los arrays.
-2. Calcular distancias, índices y UV una vez por segmento cuando todas las franjas compartan orientación y escala.
-3. Para cada franja, combinar posiciones, UV e índices en un `ArrayMesh` 2D. Mostrarlo con `MeshInstance2D` y la textura del tipo correspondiente. El primer hito puede usar el material predeterminado.
-4. Completar `mark_road_changed()`. Actualmente marca IDs y activa `rebuild_scheduled`, pero falta programar la reconstrucción. Procesar al final de la operación permite consultar el estado definitivo de `roads` y retirar las mallas de IDs borrados.
-5. Cuando funcione una calle aislada, abordar cruces visuales, visibilidad por altura y agrupación por chunk. Para la señalización especial se ha planteado usar shaders más adelante.
+mark_road_changed() reúne los ID afectados. flush_changes() procesa los segmentos que siguen en el grafo. render_road() reutiliza índices y UV para todas las franjas y envía sus texturas al CanvasItem del segmento. La señal road_deleted libera el RID y _exit_tree() limpia los restantes.
+
+El siguiente paso es calcular recortes visuales sin alterar el eje del grafo y generar la superficie de cada intersección.
 
 ## 7. Cómo dividir el trabajo entre dos personas
 
 | Frente propuesto | Primera entrega | Cómo comprobarla |
 |---|---|---|
-| A · Dibujo | UV y primera malla persistente en RoadMesh_Generator.gd | Una recta de 192 px con DEBUG2 mide 128 px de ancho y repite dos veces la imagen de cada franja |
+| A · Dibujo | Recorte de los extremos en cruces en RoadMesh_Generator.gd | Una recta de 192 px con DEBUG2 mide 128 px de ancho y repite dos veces la imagen de cada franja |
 | B · Red | Comprobar rectas, curvas, cruces y borrado en graph_manager.gd | Un cruce interior a igual altura tiene un nodo central compartido. Al borrar una rama, su ID desaparece de la red y los chunks |
 
 El acuerdo entre ambos módulos es `RoadSegment`. El grafo entrega puntos ordenados en píxeles, perfil en metros, extremos e ID. El dibujo consulta esos datos y mantiene sus objetos visuales por ID. Antes de cambiar unidades, nombres de campos o señales, actualizad juntos el ejemplo de prueba.
@@ -175,7 +175,7 @@ Para la segunda persona, un nombre posible es `feature/pruebas-cruces`. Al termi
 
 ```powershell
 git diff
-git add -- citybuilder/Scenes/RoadMesh_Generator.gd
+git add -- citybuilder/roads/rendering/RoadMesh_Generator.gd
 git diff --cached
 git commit -m "Genera las UV de las franjas a partir de la distancia"
 git push -u origin feature/uv-carreteras
@@ -195,8 +195,8 @@ En GitHub, abre un *pull request* hacia `main`. Explica qué cambió, cómo prob
 | Recta y curva | Vista previa, cancelación y mensajes del editor | Desde la versión de referencia |
 | Perfil DEBUG2 | Cuatro franjas de 24, 40, 40 y 24 px | Al generar los vértices |
 | Puntos (0,0), (48,0), (48,64) | Distancias [0,48,112], 6 vértices y 12 índices por franja | Al probar geometría y distancias |
-| Recta de 192 px | V final igual a 2 y textura visible al terminar | Al integrar las UV y la malla |
-| Cruce y borrado | Revisar IDs en `roads`, extremos y chunks. Después comprobar que no queden imágenes antiguas | Grafo hoy, dibujo al completar la actualización |
+| Recta de 192 px | V final igual a 2 y textura visible al terminar | Al probar el dibujo |
+| Cruce y borrado | Revisar IDs en `roads`, extremos y chunks. Después comprobar que no queden imágenes antiguas | Al borrar o dividir un segmento |
 | Dos vías a alturas distintas | Comprobar que un cruce en pantalla no las conecte por error | Al revisar alturas y cruces |
 | Tramo que cruza el límite de 8192 px | Consultarlo desde ambos lados y comprobar que el borrado limpia ambas zonas | Al revisar el índice espacial |
 
