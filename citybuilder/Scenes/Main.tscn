@@ -1,0 +1,25 @@
+[gd_scene format=3 uid="uid://dfqru20k327qj"]
+
+[ext_resource type="Script" uid="uid://cv2xxyscv6np7" path="res://Scenes/main.gd" id="1_idj7w"]
+[ext_resource type="PackedScene" uid="uid://jqk74ogs4ujc" path="res://Scenes/GraphManager.tscn" id="1_r150o"]
+[ext_resource type="Script" uid="uid://c127t654mw3fl" path="res://Scenes/CityCamera.gd" id="3_camera"]
+[ext_resource type="Script" uid="uid://cf6ypfb7rs1xv" path="res://Scenes/ZoningTool.gd" id="3_rgh2o"]
+[ext_resource type="PackedScene" uid="uid://h2pym1p2rd4p" path="res://Scenes/ZonePlot.tscn" id="4_pbw6q"]
+
+[node name="Main" type="Node2D" unique_id=1575211860]
+script = ExtResource("1_idj7w")
+metadata/_edit_group_ = true
+
+[node name="GraphManager" parent="." unique_id=466926357 instance=ExtResource("1_r150o")]
+
+[node name="ZonesContainer" type="Node2D" parent="GraphManager" unique_id=646661542]
+
+[node name="ZoningTool" type="Node2D" parent="GraphManager" unique_id=947355852]
+script = ExtResource("3_rgh2o")
+zone_plot_scene = ExtResource("4_pbw6q")
+
+[node name="PreviewPolygon" type="Polygon2D" parent="GraphManager/ZoningTool" unique_id=453142289]
+
+[node name="CityCamera" type="Camera2D" parent="." unique_id=927979741]
+process_priority = -1
+script = ExtResource("3_camera")

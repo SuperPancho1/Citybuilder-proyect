@@ -1,0 +1,14 @@
+[gd_scene format=3 uid="uid://h2pym1p2rd4p"]
+
+[ext_resource type="Script" uid="uid://24b1x5lqwwqj" path="res://Scenes/ZonePlot.gd" id="1_45s7j"]
+
+[node name="ZonePlot" type="Node2D" unique_id=265899742]
+script = ExtResource("1_45s7j")
+
+[node name="Polygon2D" type="Polygon2D" parent="." unique_id=1932552633]
+
+[node name="Line2D" type="Line2D" parent="." unique_id=101054573]
+
+[node name="Area2D" type="Area2D" parent="." unique_id=1388158367]
+
+[node name="CollisionPolygon2D" type="CollisionPolygon2D" parent="Area2D" unique_id=1019972607]
