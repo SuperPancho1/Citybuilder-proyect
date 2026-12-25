@@ -9,3 +9,5 @@ var id:int
 var points:Array[Vector2] = []
 var profile: RoadProfile
 var render_rid:RID
+var start_config: RoadSegmentEnd = RoadSegmentEnd.new()
+var end_config: RoadSegmentEnd = RoadSegmentEnd.new()

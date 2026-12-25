@@ -2,6 +2,7 @@ extends Node2D
 class_name RoadMeshGenerator
 
 const EPSILON := 0.0001
+const CORNER_STEPS := 12
 const MITER_LIMIT := 2.0
 const JUNCTION_COLOR := Color("#383838")
 const TEXTURES := {
@@ -180,6 +181,11 @@ func render_road(seg: RoadSegment) -> void:
 
 func flush_changes() -> void:
 	rebuild_scheduled = false
+	for node_id in dirty_nodes:
+		var node: RoadNode = graph.nodes.get(node_id)
+		if node != null:
+			calculate_junction_geometry(node)
+	dirty_nodes.clear()
 	for r in dirty_roads:
 		var road: RoadSegment = graph.roads.get(r)
 		if road != null:
@@ -194,3 +200,71 @@ func free_road_canvas_item(seg: RoadSegment) -> void:
 func _exit_tree() -> void:
 	for seg: RoadSegment in graph.roads.values():
 		free_road_canvas_item(seg)
+
+func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
+	var max_width: float = 0.0
+	for road: RoadSegment in node.roads:
+		max_width = maxf(max_width, road.profile.width)
+	var automatic_offset: float = max_width * 0.5 + 2.0 if node.roads.size() > 1 else 0.0
+
+	var config: RoadSegmentEnd
+	var direccion: Vector2
+	for seg: RoadSegment in node.roads:
+		if node == seg.start:
+			config = seg.start_config
+			direccion = (seg.points[1] - node.pos).normalized()
+		else:
+			config = seg.end_config
+			direccion = (seg.points[-2] - node.pos).normalized()
+		var normal:Vector2 = Vector2(-direccion.y, direccion.x)
+		var effective_offset: float = automatic_offset if config.auto_offset else config.offset
+		var cut_center: Vector2 = node.pos + direccion * effective_offset * pixels_per_meter
+		cut_center += config.shift * pixels_per_meter * normal
+		var half_width: float = (seg.profile.width * pixels_per_meter * config.stretch)/2
+		var angle := deg_to_rad(clampf(config.rotation, -85.0, 85.0))
+		var cut_half_width: float = half_width / cos(angle)
+		var cut_normal: Vector2 = normal.rotated(angle)
+		var left_point: Vector2 = cut_center - cut_normal*cut_half_width
+		var right_point: Vector2 = cut_center + cut_normal*cut_half_width
+		config.left_point = left_point
+		config.right_point = right_point
+		config.outward_direction = direccion
+		config.cut_center = cut_center
+		config.right_corner.clear()
+		config.left_control = left_point
+		config.right_control = right_point
+	if node.roads.size() < 2:
+		return PackedVector2Array()
+	node.roads.sort_custom(func(a: RoadSegment, b: RoadSegment):
+		var config_a := a.start_config if a.start == node else a.end_config
+		var config_b := b.start_config if b.start == node else b.end_config
+
+		return config_a.outward_direction.angle() < config_b.outward_direction.angle()
+		)
+	var n: int = node.roads.size()
+	var polygon := PackedVector2Array()
+	for i in range(n):
+		var current := node.roads[i]
+		var next := node.roads[(i+1)%n]
+		var current_config: RoadSegmentEnd = current.start_config if current.start == node else current.end_config
+		var next_config: RoadSegmentEnd = next.start_config if next.start == node else next.end_config
+		var point_a: Vector2 = current_config.right_point
+		var point_b: Vector2 = next_config.left_point
+		var distance: float = point_a.distance_to(point_b)
+		if distance <= EPSILON:
+			current_config.right_corner.append(point_a)
+			polygon.append(point_a)
+			continue
+
+		var length_a: float = distance * clampf(current_config.right_handle_strength, 0.0, 1.0)
+		var length_b: float = distance * clampf(next_config.left_handle_strength, 0.0, 1.0)
+		var control_a: Vector2 = point_a - current_config.outward_direction * length_a
+		var control_b: Vector2 = point_b - next_config.outward_direction * length_b
+		current_config.right_control = control_a
+		next_config.left_control = control_b
+
+		for step in range(CORNER_STEPS + 1):
+			var t := float(step) / CORNER_STEPS
+			current_config.right_corner.append(point_a.bezier_interpolate(control_a, control_b, point_b, t))
+		polygon.append_array(current_config.right_corner)
+	return polygon
