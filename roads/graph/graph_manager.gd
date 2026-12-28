@@ -4,6 +4,7 @@ class_name GraphManager
 signal road_geometry_changed(segment: RoadSegment)
 signal visible_height_changed(height: int)
 signal road_deleted(segment:RoadSegment)
+signal node_deleted(node: RoadNode)
 
 const pixels_per_meter: float = 16.0
 @export var profile_one: RoadProfile = preload("res://roads/profiles/debug_road_profile.tres")
@@ -292,9 +293,11 @@ func delete_segment(seg: RoadSegment) -> void:
 	if seg.start.roads.size() == 0:
 		nodes.erase(seg.start.id)
 		astar.remove_point(seg.start.id)
+		node_deleted.emit(seg.start)
 	if seg.end.roads.size() == 0:
 		nodes.erase(seg.end.id)
 		astar.remove_point(seg.end.id)
+		node_deleted.emit(seg.end)
 
 func make_straight_roads(s_node: RoadNode, e_node: RoadNode) -> void:
 	if s_node and e_node:
@@ -634,3 +637,8 @@ func is_segment_visible(seg: RoadSegment) -> bool:
 		seg.start.height,
 		float(visible_height)
 	)
+
+#func trim_start(points: Array[Vector2], trim_distance: float) -> Array[Vector2]:
+	#var accumulated: float = 0.0
+	#var segment_length: float = points[i].distance_to(points[i + 1])
+		#
