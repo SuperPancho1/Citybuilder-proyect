@@ -276,6 +276,8 @@ func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
 		return PackedVector2Array()
 	var polygon := PackedVector2Array()
 	for seg in node.roads:
+		if seg.points.size() < 2 or seg.distances.size() < 2:
+			continue
 		var is_start: bool = node == seg.start
 		var dir: Vector2
 		var seg_config: RoadSegmentEnd
@@ -286,37 +288,33 @@ func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
 			seg_config = seg.end_config
 			dir = (seg.points[-2] - seg.points[-1]).normalized()
 		seg_config.outward_direction = dir
-		var half_width: float = seg.profile.width * seg_config.stretch * pixels_per_meter / 2
+		var half_width: float = seg.profile.width * seg_config.stretch * pixels_per_meter / 2.0
 		var side: float = 1.0 if is_start else -1.0
+		var total_len: float = seg.distances[-1]
+		var last_idx: int = seg.points.size() - 1
 
-		var r_o: float = seg_config.right_offset if is_start else seg.distances[-1] - seg_config.right_offset
-		var a: int = seg.distances.bsearch(r_o)
-		var b: Vector2 = (seg.points[a] - seg.points[a-1]).normalized()
+		var r_o: float = clampf(seg_config.right_offset if is_start else total_len - seg_config.right_offset, 0.0, total_len)
+		var a: int = clampi(seg.distances.bsearch(r_o), 1, last_idx)
+		var b: Vector2 = (seg.points[a] - seg.points[a - 1]).normalized()
+		seg_config.right_point = seg.points[a - 1] + b * (r_o - seg.distances[a - 1]) + Vector2(-b.y, b.x) * half_width * side
 
-		seg_config.right_point = seg.points[a-1] + b * (r_o - seg.distances[a-1]) + Vector2(-b.y, b.x) * half_width * side
-
-		var l_o: float = seg_config.left_offset if is_start else seg.distances[-1] - seg_config.left_offset
-		var c: int = seg.distances.bsearch(l_o)
-		var d: Vector2 = (seg.points[c] - seg.points[c-1]).normalized()
-
-		seg_config.left_point = seg.points[c-1] + d * (l_o - seg.distances[c-1]) - Vector2(-d.y, d.x) * half_width * side
+		var l_o: float = clampf(seg_config.left_offset if is_start else total_len - seg_config.left_offset, 0.0, total_len)
+		var c: int = clampi(seg.distances.bsearch(l_o), 1, last_idx)
+		var d: Vector2 = (seg.points[c] - seg.points[c - 1]).normalized()
+		seg_config.left_point = seg.points[c - 1] + d * (l_o - seg.distances[c - 1]) - Vector2(-d.y, d.x) * half_width * side
 		seg_config.right_direction = b * side
 		seg_config.left_direction = d * side
-	
-	node.roads.sort_custom(func(a:RoadSegment,b:RoadSegment):
-		var is_start_a: bool = node == a.start
-		var is_start_b: bool = node == b.start
-		var config_a:RoadSegmentEnd = a.start_config if is_start_a else a.end_config
-		var config_b:RoadSegmentEnd = b.start_config if is_start_b else b.end_config
-		return config_a.outward_direction.angle() < config_b.outward_direction.angle()
-		)
-	
-	var n: int = node.roads.size()
 
+	node.roads.sort_custom(func(a: RoadSegment, b: RoadSegment):
+		var config_a: RoadSegmentEnd = a.start_config if node == a.start else a.end_config
+		var config_b: RoadSegmentEnd = b.start_config if node == b.start else b.end_config
+		return config_a.outward_direction.angle() < config_b.outward_direction.angle()
+	)
+
+	var n: int = node.roads.size()
 	for i in range(n):
 		var a: RoadSegment = node.roads[i]
 		var b: RoadSegment = node.roads[(i + 1) % n]
-
 		var config_a := a.start_config if node == a.start else a.end_config
 		var config_b := b.start_config if node == b.start else b.end_config
 
@@ -324,47 +322,45 @@ func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
 			(-config_a.right_direction).angle_to(config_b.left_direction)
 		))
 		if angle >= 45.0:
-			var control:Variant = Geometry2D.line_intersects_line(config_a.right_point, config_a.right_direction, config_b.left_point, config_b.left_direction)
-			for x in range(CORNER_STEPS+1):
+			var control: Variant = Geometry2D.line_intersects_line(
+				config_a.right_point, config_a.right_direction,
+				config_b.left_point, config_b.left_direction
+			)
+			for x in range(CORNER_STEPS + 1):
 				var t: float = float(x) / CORNER_STEPS
 				if control != null:
-					polygon.append(_quadratic_bezier(config_a.right_point, control,config_b.left_point, t))
+					polygon.append(_quadratic_bezier(config_a.right_point, control, config_b.left_point, t))
+				else:
+					polygon.append(config_a.right_point.lerp(config_b.left_point, t))
 		else:
 			var point_a: Vector2 = config_a.right_point
 			var point_b: Vector2 = config_b.left_point
 			var displacement: Vector2 = point_b - point_a
 			var projection_a: float = absf(displacement.dot(-config_a.right_direction))
 			var projection_b: float = absf(-displacement.dot(-config_b.left_direction))
-			var control_a: Vector2 = config_a.right_point - config_a.right_direction * projection_a * config_a.right_handle_strength
-			var control_b: Vector2 = config_b.left_point - config_b.left_direction * projection_b * config_b.left_handle_strength
-			for x in range(CORNER_STEPS+1):
+			var control_a: Vector2 = point_a - config_a.right_direction * projection_a * config_a.right_handle_strength
+			var control_b: Vector2 = point_b - config_b.left_direction * projection_b * config_b.left_handle_strength
+			for x in range(CORNER_STEPS + 1):
 				var t: float = float(x) / CORNER_STEPS
-				var point: Vector2 = config_a.right_point.bezier_interpolate(
-					control_a,
-					control_b,
-					config_b.left_point,
-					t
-				)
-				polygon.append(point)
+				polygon.append(point_a.bezier_interpolate(control_a, control_b, point_b, t))
 	return polygon
-
-func _quadratic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, t: float):
-	var q0 = p0.lerp(p1, t)
-	var q1 = p1.lerp(p2, t)
+func _quadratic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, t: float) -> Vector2:
+	var q0: Vector2 = p0.lerp(p1, t)
+	var q1: Vector2 = p1.lerp(p2, t)
 	return q0.lerp(q1, t)
-
+	
 func render_junction(node: RoadNode) -> void:
 	var polygon := calculate_junction_geometry(node)
-	
+
 	if polygon.size() < 3:
 		free_canvas_item(node)
 		return
 
 	prepare_canvas_item(node)
-	var height: int = node.height
-	RenderingServer.canvas_item_set_z_index(node.render_rid, height * 10+1)
+	var height: int = int(node.height)
+	RenderingServer.canvas_item_set_z_index(node.render_rid, height * 10 + 1)
 	RenderingServer.canvas_item_add_polygon(
-	node.render_rid,
-	polygon,
-	PackedColorArray([JUNCTION_COLOR])
-)
+		node.render_rid,
+		polygon,
+		PackedColorArray([JUNCTION_COLOR])
+	)
