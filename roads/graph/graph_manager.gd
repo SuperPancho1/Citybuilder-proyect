@@ -309,6 +309,8 @@ func make_straight_roads(s_node: RoadNode, e_node: RoadNode) -> void:
 	else:
 		return
 	var temp_seg: RoadSegment = create_segment(s_node, e_node)
+	if not temp_seg:
+		return
 	var segments = get_roads_in_bounding_box(temp_seg)
 	var junctions := detect_junctions(temp_seg, segments)
 	var raw_juncs: Array[Vector2] = []
@@ -527,6 +529,8 @@ func make_curve_roads(s_node: RoadNode, control: Vector2, e_node: RoadNode) -> v
 	else:
 		return
 	var temp_seg: RoadSegment = create_segment(s_node, e_node)
+	if not temp_seg:
+		return
 	var points := generate_quadratic_bezier(s_node.pos, control, e_node.pos, 16)
 	unregister_segment_from_chunks(temp_seg)
 	temp_seg.points = points
@@ -564,6 +568,8 @@ func make_curve_roads(s_node: RoadNode, control: Vector2, e_node: RoadNode) -> v
 		split_segment_at_points(old_seg, grouped_junctions[old_seg])
 
 func get_segment_bounds(seg: RoadSegment) -> Rect2:
+	if seg.points.is_empty():
+		return Rect2()
 	var rect := Rect2(seg.points[0], Vector2.ZERO)
 	for i in range(1, seg.points.size()):
 		rect = rect.expand(seg.points[i])
