@@ -1,0 +1,74 @@
+[gd_resource type="Resource" script_class="RoadProfile" format=3 uid="uid://b12areeoehwyd"]
+
+[ext_resource type="Script" uid="uid://b8ln6y1vaxgi2" path="res://roads/data/RoadPart.gd" id="1_1046f"]
+[ext_resource type="Script" uid="uid://sxrbhxi73ewl" path="res://roads/data/RoadProfile.gd" id="2_oe8jg"]
+
+[sub_resource type="Resource" id="Resource_1w4au"]
+script = ExtResource("1_1046f")
+type = 7
+width_meters = 2.0
+speed_limit_kmh = 0.0
+direction = 2
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_wb4q6"]
+script = ExtResource("1_1046f")
+type = 8
+width_meters = 2.5
+speed_limit_kmh = 25.0
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_p70hj"]
+script = ExtResource("1_1046f")
+type = 1
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_nrmtr"]
+script = ExtResource("1_1046f")
+speed_limit_kmh = 60.0
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_n7g5w"]
+script = ExtResource("1_1046f")
+type = 10
+width_meters = 2.0
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_dwt0a"]
+script = ExtResource("1_1046f")
+type = 5
+speed_limit_kmh = 40.0
+direction = 1
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_re1ph"]
+script = ExtResource("1_1046f")
+speed_limit_kmh = 60.0
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_6t2ih"]
+script = ExtResource("1_1046f")
+type = 3
+width_meters = 4.0
+speed_limit_kmh = 80.0
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_yc48i"]
+script = ExtResource("1_1046f")
+type = 8
+width_meters = 1.5
+speed_limit_kmh = 25.0
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[sub_resource type="Resource" id="Resource_khs66"]
+script = ExtResource("1_1046f")
+type = 7
+width_meters = 2.5
+speed_limit_kmh = 0.0
+direction = 2
+metadata/_custom_type_script = "uid://b8ln6y1vaxgi2"
+
+[resource]
+script = ExtResource("2_oe8jg")
+profile_name = "DEBUG1"
+profile = Array[ExtResource("1_1046f")]([SubResource("Resource_1w4au"), SubResource("Resource_wb4q6"), SubResource("Resource_p70hj"), SubResource("Resource_nrmtr"), SubResource("Resource_n7g5w"), SubResource("Resource_dwt0a"), SubResource("Resource_re1ph"), SubResource("Resource_6t2ih"), SubResource("Resource_yc48i"), SubResource("Resource_khs66")])
