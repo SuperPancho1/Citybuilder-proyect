@@ -1,0 +1,19 @@
+Cuando right_offset o left_offset era 0 (o negativo), bsearch devolvía 0 y seg.points[0 - 1] en GDScript leía el último punto de la calle en lugar de dar error, haciendo que la esquina saltara al otro extremo y formara un polígono gris gigante cruzando la pantalla. Si el offset superaba el largo de la calle, bsearch devolvía un índice inexistente y crasheaba al dibujar el cruce. Se arregló acotando r_o y l_o con clampf y los índices con clampi.
+
+Dos rectas paralelas nunca se cruzan, así que line_intersects_line devolvía null y el código simplemente no agregaba puntos para ese lado de la esquina, dejando un corte recto y brusco o un hueco en el asfalto gris. Se arregló usando lerp recto cuando control == null.
+
+Cuando una calle angosta se cruzaba con una mucho más ancha, line_intersects_line devolvía un punto de control muy lejos o hacia atrás, disparando la curva Bézier en dos picos largos que cruzaban la calle ancha. Al auto-intersecarse el polígono, canvas_item_add_polygon fallaba con Invalid polygon data, triangulation failed. Se arregló limitando la distancia del punto de control a dos veces la distancia entre los extremos (usando lerp si se pasa) y validando Geometry2D.triangulate_polygon(polygon).is_empty() en render_junction antes de dibujar.
+
+Como control era Variant y _quadratic_bezier no tenía tipo de retorno, GDScript daba error de tipado en polygon.append(...). Se arregló casteando control as Vector2 y tipando q0, q1 y el retorno -> Vector2.
+
+Si una calle doblaba exactamente sobre sí misma, incoming + outgoing daba (0, 0), dejando la normal en (0, 0) y aplastando los carriles hasta estirar o desaparecer la textura en ese vértice. Se arregló usando incoming como dirección si la suma es casi cero.
+
+Tanto render_road, create_road_geometry como get_segment_bounds asumían que siempre había al menos 2 puntos (points[0] y points[i + 1]), lo que crasheaba al intentar procesar una calle recién creada o incompleta. Se arregló validando size() < 2 / is_empty() y liberando el RID en render_road si no alcanza.
+
+En delete_segment, la limpieza de nodos huérfanos estaba fuera del if seg:, así que llamar a delete_segment(null) crasheaba al intentar leer .start sobre nada. Se arregló retornando temprano con if not seg: return.
+
+Al partir una calle en split_segment_at_points, primero se llamaba a delete_segment, que borraba sus nodos extremos si no tenían otras calles, y luego se creaban nodos nuevos usando current_height en lugar de la altura original. Si estabas en otra altura, la calle resultante cambiaba de nivel y saltaba de capa (z_index), apareciendo encima o debajo de otros cruces. Se arregló añadiendo remove_orphan_nodes: bool = true a delete_segment, pasándole false al partir calles, y reutilizando las referencias original_start y original_end.
+
+El DELETE fallaba en calles anchas porque find_closest_segment solo buscaba dentro de SNAP_DIST (24 px) desde la línea central, dejando fuera los carriles exteriores y las aceras. Se arregló usando la mitad del ancho real de la calle como tolerancia cuando exclude_ends es false.
+
+En make_straight_roads y make_curve_roads se agregó if not temp_seg: return para evitar crashes si create_segment devolvía null. En render_junction se pasó node.height a int(node.height) para evitar errores de conversión de float a int, y en pixels_per_meter se puso if graph else 16.0 por si el padre no es un GraphManager. También se inicializaron current_mouse_pos = Vector2.ZERO y current_tool_mode = RoadToolMode.CANCEL, y se quitaron las variables sin usar (MITER_LIMIT, road_meshes, chunk_sources, source_chunks, dirty_chunks, start_node, clic_count).
