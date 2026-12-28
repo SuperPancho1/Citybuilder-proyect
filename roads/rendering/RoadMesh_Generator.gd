@@ -288,17 +288,33 @@ func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
 			seg_config = seg.end_config
 			dir = (seg.points[-2] - seg.points[-1]).normalized()
 		seg_config.outward_direction = dir
+
+		# Ancho mínimo basado solo en las calles que cruzan a esta (no la opuesta)
+		var min_offset: float = 0.0
+		for other in node.roads:
+			if other == seg or other.points.size() < 2 or other.profile == null:
+				continue
+			var o_start: bool = node == other.start
+			var o_config: RoadSegmentEnd = other.start_config if o_start else other.end_config
+			var o_dir: Vector2 = (other.points[1] - other.points[0]).normalized() if o_start else (other.points[-2] - other.points[-1]).normalized()
+			var o_hw: float = other.profile.width * o_config.stretch * pixels_per_meter * 0.5
+			var cross_factor: float = absf(dir.cross(o_dir))
+			min_offset = maxf(min_offset, o_hw * cross_factor)
+		min_offset += pixels_per_meter * 1.0
+
 		var half_width: float = seg.profile.width * seg_config.stretch * pixels_per_meter / 2.0
 		var side: float = 1.0 if is_start else -1.0
 		var total_len: float = seg.distances[-1]
 		var last_idx: int = seg.points.size() - 1
 
-		var r_o: float = clampf(seg_config.right_offset if is_start else total_len - seg_config.right_offset, 0.0, total_len)
+		var eff_right: float = maxf(seg_config.right_offset, min_offset)
+		var r_o: float = clampf(eff_right if is_start else total_len - eff_right, 0.0, total_len)
 		var a: int = clampi(seg.distances.bsearch(r_o), 1, last_idx)
 		var b: Vector2 = (seg.points[a] - seg.points[a - 1]).normalized()
 		seg_config.right_point = seg.points[a - 1] + b * (r_o - seg.distances[a - 1]) + Vector2(-b.y, b.x) * half_width * side
 
-		var l_o: float = clampf(seg_config.left_offset if is_start else total_len - seg_config.left_offset, 0.0, total_len)
+		var eff_left: float = maxf(seg_config.left_offset, min_offset)
+		var l_o: float = clampf(eff_left if is_start else total_len - eff_left, 0.0, total_len)
 		var c: int = clampi(seg.distances.bsearch(l_o), 1, last_idx)
 		var d: Vector2 = (seg.points[c] - seg.points[c - 1]).normalized()
 		seg_config.left_point = seg.points[c - 1] + d * (l_o - seg.distances[c - 1]) - Vector2(-d.y, d.x) * half_width * side
