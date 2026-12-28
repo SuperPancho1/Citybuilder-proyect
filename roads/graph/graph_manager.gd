@@ -11,7 +11,7 @@ const pixels_per_meter: float = 16.0
 @export var profile_two: RoadProfile = preload("res://roads/profiles/debug_road_profile2.tres")
 @onready var selected_profile: RoadProfile = profile_two
 
-var current_mouse_pos: Vector2 
+var current_mouse_pos: Vector2 = Vector2.ZERO
 var nodes: Dictionary = {} 
 const SNAP_DIST: float = 24.0
 var astar: AStar2D = AStar2D.new()
@@ -20,7 +20,7 @@ var roads: Dictionary = {}
 var road_id: int = 0
 const CHUNK_SIZE: float = 8192.0 
 var chunks: Dictionary = {} 
-var current_tool_mode: RoadToolMode
+var current_tool_mode: RoadToolMode = RoadToolMode.CANCEL
 var straight_start_node: RoadNode = null
 var clic_count: int = 0
 enum RoadToolMode {
@@ -279,25 +279,28 @@ func create_segment(s_node: RoadNode, e_node: RoadNode) -> RoadSegment:
 	queue_redraw()
 	return new_seg
 
-func delete_segment(seg: RoadSegment) -> void:
-	if seg:
-		unregister_segment_from_chunks(seg)
-		queue_redraw()
-		seg.start.roads.erase(seg)
-		seg.end.roads.erase(seg)
-		seg.start.conections.erase(seg.end)
-		seg.end.conections.erase(seg.start)
-		roads.erase(seg.id)
-		astar.disconnect_points(seg.start.id, seg.end.id)
-		road_deleted.emit(seg)
-	if seg.start.roads.size() == 0:
-		nodes.erase(seg.start.id)
-		astar.remove_point(seg.start.id)
-		node_deleted.emit(seg.start)
-	if seg.end.roads.size() == 0:
-		nodes.erase(seg.end.id)
-		astar.remove_point(seg.end.id)
-		node_deleted.emit(seg.end)
+func delete_segment(seg: RoadSegment, remove_orphan_nodes: bool = true) -> void:
+	if not seg:
+		return
+	unregister_segment_from_chunks(seg)
+	queue_redraw()
+	seg.start.roads.erase(seg)
+	seg.end.roads.erase(seg)
+	seg.start.conections.erase(seg.end)
+	seg.end.conections.erase(seg.start)
+	roads.erase(seg.id)
+	astar.disconnect_points(seg.start.id, seg.end.id)
+	road_deleted.emit(seg)
+
+	if remove_orphan_nodes:
+		if seg.start.roads.is_empty():
+			nodes.erase(seg.start.id)
+			astar.remove_point(seg.start.id)
+			node_deleted.emit(seg.start)
+		if seg.end.roads.is_empty():
+			nodes.erase(seg.end.id)
+			astar.remove_point(seg.end.id)
+			node_deleted.emit(seg.end)
 
 func make_straight_roads(s_node: RoadNode, e_node: RoadNode) -> void:
 	if s_node and e_node:
@@ -462,16 +465,16 @@ func sort_junctions(seg:RoadSegment, junctions: Array[Vector2]) -> Array[Vector2
 func split_segment_at_points(seg: RoadSegment, split_points: Array[Vector2]) -> Array[RoadSegment]:
 	if split_points.is_empty():
 		return [seg]
-	var start_pos = seg.start.pos
-	var end_pos = seg.end.pos
+	var original_start: RoadNode = seg.start
+	var original_end: RoadNode = seg.end
 	var original_profile:RoadProfile = seg.profile
 	var sorted_splits = sort_junctions(seg, split_points)
 	var original_points = seg.points.duplicate()
-	delete_segment(seg)
+	delete_segment(seg, false)
 
 	var new_segments: Array[RoadSegment] = []
 	var current_sub_points: Array[Vector2] = [original_points[0]]
-	var current_start_node = get_or_create_node(start_pos)
+	var current_start_node: RoadNode = original_start
 	
 	var split_index = 0
 	for i in range(original_points.size() - 1):
@@ -505,7 +508,7 @@ func split_segment_at_points(seg: RoadSegment, split_points: Array[Vector2]) -> 
 		current_sub_points.append(p_end)
 		
 	if current_sub_points.size() >= 2:
-		var final_sub_seg = create_segment(current_start_node, get_or_create_node(end_pos))
+		var final_sub_seg := create_segment(current_start_node, original_end)
 		if final_sub_seg:
 			unregister_segment_from_chunks(final_sub_seg)
 			current_sub_points[0] = final_sub_seg.start.pos
