@@ -217,7 +217,7 @@ func find_closest_segment(target_pos: Vector2, exclude_ends: bool) -> Dictionary
 	var closest_point := target_pos
 	var closest_seg: RoadSegment = null
 	var snap_dist_sq := SNAP_DIST * SNAP_DIST
-	var min_dist_sq := snap_dist_sq
+	var min_dist_sq := INF if not exclude_ends else snap_dist_sq
 
 	for chunk_coord in touched_chunks:
 		if not chunks.has(chunk_coord):
@@ -232,6 +232,11 @@ func find_closest_segment(target_pos: Vector2, exclude_ends: bool) -> Dictionary
 			if not seg or seg.points.size() < 2:
 				continue
 
+			var max_dist_sq: float = snap_dist_sq
+			if not exclude_ends and seg.profile != null:
+				var half_w: float = seg.profile.width * pixels_per_meter * 0.5
+				max_dist_sq = maxf(max_dist_sq, half_w * half_w)
+
 			for p in range(seg.points.size() - 1):
 				var closest_pt := Geometry2D.get_closest_point_to_segment(
 					target_pos, seg.points[p], seg.points[p + 1]
@@ -244,7 +249,7 @@ func find_closest_segment(target_pos: Vector2, exclude_ends: bool) -> Dictionary
 					continue
 
 				var dist_sq := target_pos.distance_squared_to(closest_pt)
-				if dist_sq < min_dist_sq:
+				if dist_sq <= max_dist_sq and dist_sq < min_dist_sq:
 					min_dist_sq = dist_sq
 					closest_point = closest_pt
 					closest_seg = seg

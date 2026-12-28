@@ -322,16 +322,24 @@ func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
 			(-config_a.right_direction).angle_to(config_b.left_direction)
 		))
 		if angle >= 45.0:
+			var point_a: Vector2 = config_a.right_point
+			var point_b: Vector2 = config_b.left_point
+			var max_ctrl_dist: float = point_a.distance_to(point_b) * 2.0
 			var control: Variant = Geometry2D.line_intersects_line(
-				config_a.right_point, config_a.right_direction,
-				config_b.left_point, config_b.left_direction
+				point_a, config_a.right_direction,
+				point_b, config_b.left_direction
+			)
+			var use_bezier: bool = (
+				control != null
+				and (control as Vector2).distance_to(point_a) <= max_ctrl_dist
+				and (control as Vector2).distance_to(point_b) <= max_ctrl_dist
 			)
 			for x in range(CORNER_STEPS + 1):
 				var t: float = float(x) / CORNER_STEPS
-				if control != null:
-					polygon.append(_quadratic_bezier(config_a.right_point, control, config_b.left_point, t))
+				if use_bezier:
+					polygon.append(_quadratic_bezier(point_a, control as Vector2, point_b, t))
 				else:
-					polygon.append(config_a.right_point.lerp(config_b.left_point, t))
+					polygon.append(point_a.lerp(point_b, t))
 		else:
 			var point_a: Vector2 = config_a.right_point
 			var point_b: Vector2 = config_b.left_point
@@ -352,7 +360,7 @@ func _quadratic_bezier(p0: Vector2, p1: Vector2, p2: Vector2, t: float) -> Vecto
 func render_junction(node: RoadNode) -> void:
 	var polygon := calculate_junction_geometry(node)
 
-	if polygon.size() < 3:
+	if polygon.size() < 3 or Geometry2D.triangulate_polygon(polygon).is_empty():
 		free_canvas_item(node)
 		return
 
