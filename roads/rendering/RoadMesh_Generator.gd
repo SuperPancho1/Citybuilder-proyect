@@ -156,25 +156,28 @@ func prepare_canvas_item(element) -> void:
 		)
 
 func render_road(seg: RoadSegment) -> void:
+	if seg.points.size() < 2:
+		free_canvas_item(seg)
+		return
 	prepare_canvas_item(seg)
 	var height: int = maxi(seg.start.height, seg.end.height)
 	RenderingServer.canvas_item_set_z_index(seg.render_rid, height * 10)
-	var geometry:Dictionary = create_road_geometry(seg)
+	var geometry: Dictionary = create_road_geometry(seg)
 	var indices := create_indices(seg.points.size())
 	var uvs := create_uvs(seg.distances)
 	for part in range(seg.profile.profile.size()):
 		var texture: Texture2D = TEXTURES[seg.profile.profile[part].type]
 		var texture_rid: RID = texture.get_rid()
 		RenderingServer.canvas_item_add_triangle_array(
-		seg.render_rid,
-		indices,
-		geometry[part],
-		PackedColorArray([Color.WHITE]),
-		uvs,
-		PackedInt32Array(),
-		PackedFloat32Array(),
-		texture_rid
-	)
+			seg.render_rid,
+			indices,
+			geometry[part],
+			PackedColorArray([Color.WHITE]),
+			uvs,
+			PackedInt32Array(),
+			PackedFloat32Array(),
+			texture_rid
+		)
 
 func flush_changes() -> void:
 	rebuild_scheduled = false
