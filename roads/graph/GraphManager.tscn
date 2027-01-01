@@ -2,9 +2,13 @@
 
 [ext_resource type="Script" uid="uid://f5px06j0lrnx" path="res://roads/graph/graph_manager.gd" id="1_tt0pr"]
 [ext_resource type="Script" uid="uid://d0d6do17b2jex" path="res://roads/rendering/RoadMesh_Generator.gd" id="2_nituk"]
+[ext_resource type="Script" uid="uid://ddx2cbpqwdidy" path="res://roads/graph/snap_manager.gd" id="3_6kd4k"]
 
 [node name="GraphManager" type="Node2D" unique_id=1270613570]
 script = ExtResource("1_tt0pr")
 
 [node name="RoadMeshGenerator" type="Node2D" parent="." unique_id=1796718222]
 script = ExtResource("2_nituk")
+
+[node name="SnapManager" type="Node2D" parent="." unique_id=571408176]
+script = ExtResource("3_6kd4k")

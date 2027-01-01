@@ -11,6 +11,13 @@ const pixels_per_meter: float = 16.0
 @export var profile_two: RoadProfile = preload("res://roads/profiles/debug_road_profile2.tres")
 @onready var selected_profile: RoadProfile = profile_two
 
+@onready var snap_manager: RoadSnapManager = $SnapManager
+
+var build_snap: Dictionary = {}
+
+func update_build_snap(origin_node: RoadNode = null) -> void:
+	build_snap = snap_manager.evaluate_candidates(origin_node)
+
 var current_mouse_pos: Vector2 
 var nodes: Dictionary = {} 
 const SNAP_DIST: float = 24.0
@@ -68,6 +75,11 @@ func handle_cancel_action() -> void:
 
 func _process(_delta: float) -> void:
 	current_mouse_pos = get_global_mouse_position()
+	match current_tool_mode:
+		RoadToolMode.STRAIGHT:
+			update_build_snap(straight_start_node)
+		RoadToolMode.CURVE:
+			update_build_snap(curve_start_node)
 	if (current_tool_mode == RoadToolMode.CURVE and curve_step > 0) or \
 	   (current_tool_mode == RoadToolMode.STRAIGHT and straight_start_node != null):
 		queue_redraw()
@@ -637,8 +649,3 @@ func is_segment_visible(seg: RoadSegment) -> bool:
 		seg.start.height,
 		float(visible_height)
 	)
-
-#func trim_start(points: Array[Vector2], trim_distance: float) -> Array[Vector2]:
-	#var accumulated: float = 0.0
-	#var segment_length: float = points[i].distance_to(points[i + 1])
-		#

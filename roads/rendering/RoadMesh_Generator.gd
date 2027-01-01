@@ -269,6 +269,8 @@ func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
 		return PackedVector2Array()
 	var polygon := PackedVector2Array()
 	for seg in node.roads:
+		if seg.points.size() < 2 or seg.distances.size() != seg.points.size() or seg.length <= 0.0:
+			return PackedVector2Array()
 		var is_start: bool = node == seg.start
 		var dir: Vector2
 		var seg_config: RoadSegmentEnd
@@ -282,14 +284,18 @@ func calculate_junction_geometry(node: RoadNode) -> PackedVector2Array:
 		var half_width: float = seg.profile.width * seg_config.stretch * pixels_per_meter / 2
 		var side: float = 1.0 if is_start else -1.0
 
-		var r_o: float = seg_config.right_offset if is_start else seg.distances[-1] - seg_config.right_offset
-		var a: int = seg.distances.bsearch(r_o)
+		var length: float = seg.length
+		var last_index: int = seg.points.size() - 1
+		var r_o: float = seg_config.right_offset if is_start else length - seg_config.right_offset
+		r_o = clampf(r_o, 0.0, length)
+		var a: int = clampi(seg.distances.bsearch(r_o), 1, last_index)
 		var b: Vector2 = (seg.points[a] - seg.points[a-1]).normalized()
 
 		seg_config.right_point = seg.points[a-1] + b * (r_o - seg.distances[a-1]) + Vector2(-b.y, b.x) * half_width * side
 
-		var l_o: float = seg_config.left_offset if is_start else seg.distances[-1] - seg_config.left_offset
-		var c: int = seg.distances.bsearch(l_o)
+		var l_o: float = seg_config.left_offset if is_start else length - seg_config.left_offset
+		l_o = clampf(l_o, 0.0, length)
+		var c: int = clampi(seg.distances.bsearch(l_o), 1, last_index)
 		var d: Vector2 = (seg.points[c] - seg.points[c-1]).normalized()
 
 		seg_config.left_point = seg.points[c-1] + d * (l_o - seg.distances[c-1]) - Vector2(-d.y, d.x) * half_width * side
