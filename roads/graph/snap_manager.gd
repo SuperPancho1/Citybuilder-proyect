@@ -17,10 +17,6 @@ var snap_dist: float:
 	get:
 		return 24.0
 
-func get_snap_position(origin_node: RoadNode = null) -> Vector2:
-	var result: Dictionary = evaluate_candidates(origin_node)
-	return result["position"]
-
 func snap_to_nodes(target_pos: Vector2 = graph.current_mouse_pos, max_distance: float = snap_dist) -> RoadNode:
 	if graph.astar.get_point_count() == 0:
 		return null
@@ -77,28 +73,6 @@ func snap_to_angles(node: RoadNode) -> Variant:
 			best_position = node.pos + snapped_direction * mouse_offset.length()
 
 	return best_position
-	road_dir = (graph.current_mouse_pos - node.pos).normalized()
-	tolerance = deg_to_rad(5.0)
-	best_difference = INF
-	var best_angle: float = INF
-
-	for seg: RoadSegment in node.roads:
-		var is_start: bool = node == seg.start
-		var config: RoadSegmentEnd = seg.start_config if is_start else seg.end_config
-
-		var angle: float = (-config.outward_direction).angle_to(road_dir)
-		var target: float = snappedf(angle, deg_to_rad(15.0))
-
-		if is_equal_approx(absf(target), PI):
-			continue
-
-		var difference: float = absf(angle - target)
-
-		if difference <= tolerance and difference < best_difference:
-			best_difference = difference
-			best_angle = target
-
-	return best_angle
 
 #func snap_to_parallel():
 	#pass
@@ -133,79 +107,82 @@ func snap_to_extensions(node: RoadNode) -> Vector2:
 #func snap_to_edges():
 	#pass
 
-func evaluate_candidates(origin_node: RoadNode = null) -> Dictionary:
-	var mouse_pos: Vector2 = graph.current_mouse_pos
-	var closest_node: RoadNode = snap_to_nodes(mouse_pos)
+func evaluate_candidates(origin_node: RoadNode = null) -> Vector2:
+	var mouse_pos := graph.current_mouse_pos
+	var closest_node := snap_to_nodes(mouse_pos)
 
 	if closest_node != null:
-		var lane: Dictionary = snap_to_lanes(closest_node)
-		if lane.has("position"):
-			return {"type": SnapType.LANES, "position": lane["position"]}
+		return snap_to_lanes(closest_node)
 
-		return {"type": SnapType.NODES, "position": closest_node.pos}
-
-	var hit: Dictionary = graph.find_closest_segment(mouse_pos, true)
+	var hit := graph.find_closest_segment(mouse_pos, true)
 	if hit["segment"] != null:
-		return {"type": SnapType.SEGMENTS, "position": hit["point"]}
+		return hit["point"]
 
 	if origin_node != null:
-		var angle_position: Variant = snap_to_angles(origin_node)
-		if angle_position is Vector2:
-			return {"type": SnapType.ANGLES, "position": angle_position}
+		var angle: Variant = snap_to_angles(origin_node)
+		if angle is Vector2:
+			return angle
 
-	var guide_node: RoadNode = snap_to_nodes(mouse_pos, snap_dist * 3.0)
-	if guide_node != null:
-		var extension: Vector2 = snap_to_extensions(guide_node)
-		if extension != mouse_pos:
-			return {"type": SnapType.EXTENSIONS, "position": extension}
+	var close_node := snap_to_nodes(mouse_pos, 300.0 * graph.pixels_per_meter)
+	if close_node == null:
+		return mouse_pos
 
-	return {"type": null, "position": mouse_pos}
+	return snap_to_extensions(close_node)
 
-func snap_to_lanes(node: RoadNode) -> Dictionary:
-	if node.roads.size() != 1:
-		return {}
+func snap_to_lanes(node: RoadNode) -> Vector2:
+	var mouse_pos := graph.current_mouse_pos
+	var closest_pos := node.pos
+	var best_distance_sq := snap_dist * snap_dist
 
-	var seg: RoadSegment = node.roads[0]
-	if seg.points.size() < 2:
-		return {}
-
-	var is_start: bool = seg.start == node
-	var origin: Vector2
-	var tangent: Vector2
-
-	if is_start:
-		origin = seg.points[0]
-		tangent = (seg.points[1] - seg.points[0]).normalized()
-	else:
-		origin = seg.points[-1]
-		tangent = (seg.points[-1] - seg.points[-2]).normalized()
-
-	if tangent.is_zero_approx():
-		return {}
-
-	var normal := Vector2(-tangent.y, tangent.x)
-	var mouse_pos: Vector2 = graph.current_mouse_pos
-	var offset: float = seg.profile.width * 0.5
-	var best_distance_sq: float = INF
-	var best_lane: Dictionary = {}
-
-	for i in range(seg.profile.profile.size()):
-		var part: RoadPart = seg.profile.profile[i]
-		var center: float = offset - part.width_meters * 0.5
-		offset -= part.width_meters
-
-		if part.type not in [
-			RoadPart.PartType.GENERAL_LANE,
-			RoadPart.PartType.FAST_LANE,
-			RoadPart.PartType.BUS_LANE,
-		]:
+	for seg in node.roads:
+		if seg.points.size() < 2:
 			continue
 
-		var position: Vector2 = origin + normal * center * graph.pixels_per_meter
-		var distance_sq: float = mouse_pos.distance_squared_to(position)
+		var is_start := node == seg.start
+		var seg_config := seg.start_config if is_start else seg.end_config
+		var dir: Vector2
 
-		if distance_sq <= snap_dist * snap_dist and distance_sq < best_distance_sq:
-			best_distance_sq = distance_sq
-			best_lane = {"position": position, "lane_index": i}
+		if is_start:
+			dir = seg.points[1] - seg.points[0]
+		else:
+			dir = seg.points[-1] - seg.points[-2]
 
-	return best_lane
+		if dir.is_zero_approx():
+			continue
+
+		var normal := Vector2(-dir.y, dir.x).normalized()
+		for offset in seg.profile.positions:
+			var snap_pos := seg_config.position + normal * offset * graph.pixels_per_meter
+			var distance_sq := mouse_pos.distance_squared_to(snap_pos)
+			if distance_sq < best_distance_sq:
+				best_distance_sq = distance_sq
+				closest_pos = snap_pos
+
+	return closest_pos
+
+	#var normal := Vector2(-tangent.y, tangent.x)
+	#var mouse_pos: Vector2 = graph.current_mouse_pos
+	#var offset: float = seg.profile.width * 0.5
+	#var best_distance_sq: float = INF
+	#var best_lane: Dictionary = {}
+
+	#for i in range(seg.profile.profile.size()):
+		#var part: RoadPart = seg.profile.profile[i]
+		#var center: float = offset - part.width_meters * 0.5
+		#offset -= part.width_meters
+#
+		#if part.type not in [
+			#RoadPart.PartType.GENERAL_LANE,
+			#RoadPart.PartType.FAST_LANE,
+			#RoadPart.PartType.BUS_LANE,
+		#]:
+			#continue
+#
+		#var position: Vector2 = origin + normal * center * graph.pixels_per_meter
+		#var distance_sq: float = mouse_pos.distance_squared_to(position)
+#
+		#if distance_sq <= snap_dist * snap_dist and distance_sq < best_distance_sq:
+			#best_distance_sq = distance_sq
+			#best_lane = {"position": position, "lane_index": i}
+#
+	#return best_lane

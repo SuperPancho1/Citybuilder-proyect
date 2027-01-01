@@ -13,7 +13,7 @@ const pixels_per_meter: float = 16.0
 
 @onready var snap_manager: RoadSnapManager = $SnapManager
 
-var build_snap: Dictionary = {}
+var build_snap:Vector2
 
 func update_build_snap(origin_node: RoadNode = null) -> void:
 	build_snap = snap_manager.evaluate_candidates(origin_node)
@@ -135,7 +135,7 @@ func handle_left_click() -> void:
 func handle_curve_mode_click() -> void:
 	match curve_step:
 		0:
-			curve_start_node = get_or_create_node(current_mouse_pos)
+			curve_start_node = get_build_node()
 			curve_step = 1
 			print("Modo Curva: Nodo inicial fijado. Haz clic para el punto de control.")
 		1:
@@ -143,7 +143,7 @@ func handle_curve_mode_click() -> void:
 			curve_step = 2
 			print("Modo Curva: Punto de control fijado. Haz clic en el nodo de destino.")
 		2:
-			var curve_end_node = get_or_create_node(current_mouse_pos)
+			var curve_end_node = get_build_node(curve_start_node)
 			
 			if curve_start_node != curve_end_node:
 				make_curve_roads(curve_start_node, curve_control_pos, curve_end_node)
@@ -161,10 +161,10 @@ func reset_curve_state() -> void:
 
 func handle_straight_mode_click() -> void:
 	if straight_start_node == null:
-		straight_start_node = get_or_create_node(current_mouse_pos)
+		straight_start_node = get_build_node()
 		print("Modo Recto: Nodo inicial fijado. Haz clic en el destino.")
 	else:
-		var end_node = get_or_create_node(current_mouse_pos)
+		var end_node = get_build_node(straight_start_node)
 		
 		if straight_start_node != end_node:
 			make_straight_roads(straight_start_node, end_node)
@@ -175,14 +175,24 @@ func handle_straight_mode_click() -> void:
 		straight_start_node = null
 		print("Listo para trazar otra calle recta.")
 
+func get_build_node(origin_node: RoadNode = null) -> RoadNode:
+	var existing_node := snap_manager.snap_to_nodes(current_mouse_pos)
+	if existing_node != null:
+		return existing_node
+	update_build_snap(origin_node)
+	return create_node_at(build_snap)
+
 func get_or_create_node(pos: Vector2) -> RoadNode:
-	var existing_node = snap_to_nodes(pos)
+	var existing_node = snap_manager.snap_to_nodes(pos)
 	if existing_node != null:
 		print("Reutilizando nodo existente ID: ", existing_node.id)
 		return existing_node
 	else:
-		pos = snap_to_segments(pos)
-	
+		pos = snap_manager.snap_to_segments(pos)
+
+	return create_node_at(pos)
+
+func create_node_at(pos: Vector2) -> RoadNode:
 	var new_node = RoadNode.new()
 	new_node.pos = pos 
 	var node_id = astar.get_available_point_id()
@@ -192,33 +202,6 @@ func get_or_create_node(pos: Vector2) -> RoadNode:
 	nodes[node_id] = new_node 
 	print("Nuevo nodo creado con ID: ", node_id)
 	return new_node
-
-func snap_to_nodes(target_pos: Vector2 = current_mouse_pos) -> RoadNode:
-	if astar.get_point_count() == 0:
-		return null
-	var closest_id: int 
-	var closest: RoadNode = null
-	var disconected: Array[int] = []
-	while true:
-		closest_id = astar.get_closest_point(target_pos)
-		if closest_id == -1:
-			break
-		if nodes[closest_id].pos.distance_squared_to(target_pos) > SNAP_DIST*SNAP_DIST:
-			break
-		if nodes[closest_id].height != current_height:
-			astar.set_point_disabled(closest_id, true)
-			if not disconected.has(closest_id):
-				disconected.append(closest_id)
-		if nodes[closest_id].height == current_height:
-			closest = nodes[closest_id]
-			break
-	for id in disconected:
-		astar.set_point_disabled(id, false)
-	return closest
-
-func snap_to_segments(target_pos: Vector2) -> Vector2:
-	var hit := find_closest_segment(target_pos, true)
-	return hit["point"]
 
 func find_closest_segment(target_pos: Vector2, exclude_ends: bool) -> Dictionary:
 	var search_offset := Vector2(SNAP_DIST, SNAP_DIST)
@@ -626,15 +609,15 @@ func _draw() -> void:
 		return
 
 	if current_tool_mode == RoadToolMode.STRAIGHT and straight_start_node != null:
-		draw_line(straight_start_node.pos, current_mouse_pos, Color(0.5, 0.5, 0.5, 0.5), preview_width, true)
-		draw_circle(current_mouse_pos, 6.0, Color.YELLOW_GREEN)
+		draw_line(straight_start_node.pos, build_snap, Color(0.5, 0.5, 0.5, 0.5), preview_width, true)
+		draw_circle(build_snap, 6.0, Color.YELLOW_GREEN)
 
 	if current_tool_mode == RoadToolMode.CURVE:
 		if curve_step == 1 and curve_start_node:
 			draw_line(curve_start_node.pos, current_mouse_pos, Color(0.6, 0.8, 0.2, 0.5), preview_width, true)
 			draw_circle(current_mouse_pos, 6.0, Color.YELLOW_GREEN)
 		elif curve_step == 2 and curve_start_node:
-			var preview_points = generate_quadratic_bezier(curve_start_node.pos, curve_control_pos, current_mouse_pos, 16)
+			var preview_points = generate_quadratic_bezier(curve_start_node.pos, curve_control_pos, build_snap, 16)
 			draw_polyline(PackedVector2Array(preview_points), Color(1.0, 0.65, 0.0, 0.5), preview_width, true)
 			draw_circle(curve_control_pos, 6.0, Color.CYAN)
 

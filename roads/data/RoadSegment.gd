@@ -22,6 +22,7 @@ var render_rid:RID
 var start_config: RoadSegmentEnd = RoadSegmentEnd.new()
 var end_config: RoadSegmentEnd = RoadSegmentEnd.new()
 
+
 func rebuild_distances() -> void:
 	distances.resize(points.size())
 	if points.is_empty():
@@ -31,3 +32,9 @@ func rebuild_distances() -> void:
 	for i in range(1, points.size()):
 		accumulated += points[i - 1].distance_to(points[i])
 		distances[i] = accumulated
+	if points.size() >= 2:
+		start_config.outward_direction = (points[1] - points[0]).normalized()
+		end_config.outward_direction = (points[-2] - points[-1]).normalized()
+	else:
+		start_config.outward_direction = Vector2.ZERO
+		end_config.outward_direction = Vector2.ZERO

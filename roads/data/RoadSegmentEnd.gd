@@ -20,3 +20,5 @@ var cut_center: Vector2
 var outward_direction: Vector2
 var right_direction:Vector2
 var left_direction:Vector2
+var position: Vector2
+var lane_index: int = -1
